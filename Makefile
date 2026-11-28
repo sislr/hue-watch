@@ -1,5 +1,6 @@
 SDK_CFG := $(HOME)/Library/Application Support/Garmin/ConnectIQ/current-sdk.cfg
 SDK_DIR := $(shell cat "$(SDK_CFG)" 2>/dev/null)
+SDK_VERSION ?= 9.3.0
 MONKEYC := $(SDK_DIR)/bin/monkeyc
 DEVICE ?= fenix7pro
 KEY ?= developer_key.der
@@ -20,6 +21,7 @@ setup:
 
 check-sdk:
 	@test -x "$(MONKEYC)" || { echo "Connect IQ SDK not found. Install it with the SDK Manager (see README)."; exit 1; }
+	@case "$(SDK_DIR)" in *-sdk-*-$(SDK_VERSION)-*) ;; *) echo "Connect IQ SDK $(SDK_VERSION) expected, but the SDK Manager has $(notdir $(patsubst %/,%,$(SDK_DIR))) selected. Select $(SDK_VERSION) there, or pass SDK_VERSION=..."; exit 1;; esac
 
 source/Secrets.mc:
 	@echo "source/Secrets.mc is missing. Run: make setup"; exit 1

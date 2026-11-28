@@ -141,7 +141,37 @@ class HueClient {
 
     // ---- Rooms, zones and their grouped lights ----
 
-    // Loads rooms, zones and light states in parallel.
+    // Fills groups from the last successful load, so the menu can open
+    // before the network answers. Returns false if nothing is stored yet.
+    function loadCached() as Boolean {
+        var cached = Application.Storage.getValue("groups");
+        if (!(cached instanceof Array) || cached.size() == 0) {
+            return false;
+        }
+        groups = [];
+        for (var i = 0; i < cached.size(); i++) {
+            var c = cached[i] as Array;
+            var group = new LightGroup(c[0] as String, c[1] as String?, c[2] as String);
+            group.kind = c[3] as String;
+            group.on = c[4] as Boolean;
+            group.dimmable = c[5] as Boolean;
+            group.brightness = c[6] as Number;
+            groups.add(group);
+        }
+        return true;
+    }
+
+    hidden function saveCache() as Void {
+        var cached = [];
+        for (var i = 0; i < groups.size(); i++) {
+            var g = groups[i];
+            cached.add([g.name, g.ownerId, g.lightId, g.kind, g.on, g.dimmable, g.brightness]);
+        }
+        Application.Storage.setValue("groups", cached);
+    }
+
+    // Loads rooms, zones and light states in parallel. When done, groups
+    // holds a fresh list (or is left as it was if loading failed).
     function loadGroups(done as Method) as Void {
         groupsDone = done;
         loadError = 0;
@@ -299,6 +329,7 @@ class HueClient {
             return;
         }
         groups = result;
+        saveCache();
         finishGroups(200);
     }
 

@@ -15,6 +15,9 @@ class HueLightsApp extends Application.AppBase {
     }
 
     function getInitialView() {
+        if ((hue as HueClient).loadCached()) {
+            return [new MainMenu(true), new MainMenuDelegate()];
+        }
         var view = new LoadingView();
         return [view, new LoadingDelegate(view)];
     }

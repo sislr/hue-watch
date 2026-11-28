@@ -33,7 +33,7 @@ class LoadingView extends WatchUi.View {
     function onLoaded(code as Number) as Void {
         busy = false;
         if (code == 200) {
-            WatchUi.switchToView(new MainMenu(), new MainMenuDelegate(), WatchUi.SLIDE_LEFT);
+            WatchUi.switchToView(new MainMenu(false), new MainMenuDelegate(), WatchUi.SLIDE_LEFT);
         } else {
             message = describeError(code) + "\nSTART to retry";
             WatchUi.requestUpdate();
@@ -64,9 +64,18 @@ class LoadingDelegate extends WatchUi.BehaviorDelegate {
 
 // ---- Main menu: one switch per room and zone ----
 
+// When opened from the stored copy (stale), it loads the current state
+// in the background and then refreshes its switches.
 class MainMenu extends WatchUi.Menu2 {
-    function initialize() {
+    hidden var stale as Boolean;
+
+    function initialize(fromCache as Boolean) {
         Menu2.initialize({ :title => "Lights" });
+        stale = fromCache;
+        addItems();
+    }
+
+    hidden function addItems() as Void {
         var groups = getHue().groups;
         for (var i = 0; i < groups.size(); i++) {
             var group = groups[i];
@@ -75,6 +84,39 @@ class MainMenu extends WatchUi.Menu2 {
             addItem(item);
         }
         addItem(new WatchUi.MenuItem("Dim & scenes", null, :more, null));
+    }
+
+    function onShow() as Void {
+        Menu2.onShow();
+        if (stale) {
+            stale = false;
+            getHue().loadGroups(method(:onRefreshed));
+        }
+    }
+
+    function onRefreshed(code as Number) as Void {
+        if (code != 200) {
+            showMessage(describeError(code));
+            return;
+        }
+        var groups = getHue().groups;
+        var same = getItem(groups.size()) != null && getItem(groups.size() + 1) == null;
+        for (var i = 0; same && i < groups.size(); i++) {
+            same = groups[i].name.equals((getItem(i) as WatchUi.MenuItem).getLabel());
+        }
+        if (same) {
+            // Keep the selection: only update the existing switches.
+            for (var i = 0; i < groups.size(); i++) {
+                groups[i].item = getItem(i);
+                groups[i].syncItem();
+            }
+        } else {
+            while (getItem(0) != null) {
+                deleteItem(0);
+            }
+            addItems();
+        }
+        WatchUi.requestUpdate();
     }
 }
 

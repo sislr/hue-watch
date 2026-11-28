@@ -11,11 +11,13 @@ const HUE_BASE = "https://api.meethue.com";
 // Set to null to show all rooms, all zones and "All lights".
 const ONLY_ROOM = "Simon";
 
-// A room, zone or the whole home, backed by one Hue grouped_light.
+// A room, zone or the whole home, backed by one Hue grouped_light,
+// or a single light (kind "light").
 class LightGroup {
     var name as String;
     var ownerId as String?;   // room/zone id, used to find its scenes
-    var lightId as String;    // grouped_light id
+    var lightId as String;    // grouped_light or light id
+    var kind as String = "grouped_light";
     var on as Boolean = false;
     var dimmable as Boolean = false;
     var brightness as Number = 0;
@@ -59,6 +61,7 @@ class HueClient {
     hidden var scenesDone as Method? = null;
     hidden var rooms = null;
     hidden var zones = null;
+    hidden var roomChildren = null;   // device ids in ONLY_ROOM
 
     function initialize() {
         // A new build with fresh tokens from setup replaces whatever the watch stored.
@@ -183,7 +186,35 @@ class HueClient {
         }
         rooms = null;
         zones = null;
-        finishGroups(groups.size() > 0 ? 200 : 404);
+        if (groups.size() == 0) {
+            finishGroups(404);
+        } else if (roomChildren != null) {
+            get("/resource/light", method(:onLights));
+        } else {
+            finishGroups(200);
+        }
+    }
+
+    // Adds the single lights of ONLY_ROOM. If they can't be loaded,
+    // the room switch still works on its own.
+    function onLights(code, data) as Void {
+        var list = listOf(code, data);
+        var children = roomChildren as Dictionary;
+        roomChildren = null;
+        if (list != null) {
+            for (var i = 0; i < list.size(); i++) {
+                var light = list[i];
+                var owner = light["owner"];
+                if (children[light["id"]] == null && (owner == null || children[owner["rid"]] == null)) {
+                    continue;
+                }
+                var name = light["metadata"] != null ? light["metadata"]["name"] : "Light";
+                var group = makeGroup(name, null, light);
+                group.kind = "light";
+                groups.add(group);
+            }
+        }
+        finishGroups(200);
     }
 
     hidden function addOwners(list, states as Dictionary) as Void {
@@ -199,6 +230,13 @@ class HueClient {
                     var name = owner["metadata"] != null ? owner["metadata"]["name"] : "Unnamed";
                     if (ONLY_ROOM != null && !(ONLY_ROOM as String).toLower().equals((name as String).toLower())) {
                         break;
+                    }
+                    if (ONLY_ROOM != null && owner["children"] instanceof Array) {
+                        roomChildren = {};
+                        var children = owner["children"] as Array;
+                        for (var k = 0; k < children.size(); k++) {
+                            roomChildren[children[k]["rid"]] = true;
+                        }
                     }
                     groups.add(makeGroup(name, owner["id"], states[service["rid"]]));
                     break;
@@ -273,11 +311,11 @@ class HueClient {
     // ---- Commands ----
 
     function setOn(group as LightGroup, on as Boolean, callback as Method) as Void {
-        put("/resource/grouped_light/" + group.lightId, { "on" => { "on" => on } }, callback);
+        put("/resource/" + group.kind + "/" + group.lightId, { "on" => { "on" => on } }, callback);
     }
 
     function setBrightness(group as LightGroup, percent as Number, callback as Method) as Void {
-        put("/resource/grouped_light/" + group.lightId,
+        put("/resource/" + group.kind + "/" + group.lightId,
             { "on" => { "on" => true }, "dimming" => { "brightness" => percent.toFloat() } },
             callback);
     }

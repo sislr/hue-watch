@@ -61,7 +61,11 @@ class HueClient {
     hidden var scenesDone as Method? = null;
     hidden var rooms = null;
     hidden var zones = null;
+    hidden var states = null;
+    hidden var lights = null;
     hidden var roomChildren = null;   // device ids in ONLY_ROOM
+    hidden var pending as Number = 0;
+    hidden var loadError as Number = 0;
 
     function initialize() {
         // A new build with fresh tokens from setup replaces whatever the watch stored.
@@ -137,124 +141,173 @@ class HueClient {
 
     // ---- Rooms, zones and their grouped lights ----
 
+    // Loads rooms, zones and light states in parallel.
     function loadGroups(done as Method) as Void {
         groupsDone = done;
+        loadError = 0;
+        rooms = null;
+        zones = [];
+        states = null;
+        lights = null;
+        roomChildren = null;
+        pending = 3;
         get("/resource/room", method(:onRooms));
+        get("/resource/grouped_light", method(:onGroupedLights));
+        if (ONLY_ROOM == null) {
+            get("/resource/zone", method(:onZones));
+        } else {
+            get("/resource/light", method(:onLights));
+        }
     }
 
     function onRooms(code, data) as Void {
-        rooms = listOf(code, data);
-        if (rooms == null) {
-            finishGroups(code == 200 ? -1 : code);
-            return;
-        }
-        get("/resource/zone", method(:onZones));
+        rooms = compactOwners(code, data, true);
+        partDone(rooms == null ? code : 0);
     }
 
     function onZones(code, data) as Void {
-        zones = listOf(code, data);
-        if (zones == null) {
-            finishGroups(code == 200 ? -1 : code);
-            return;
-        }
-        get("/resource/grouped_light", method(:onGroupedLights));
+        zones = compactOwners(code, data, false);
+        partDone(zones == null ? code : 0);
     }
 
     function onGroupedLights(code, data) as Void {
         var list = listOf(code, data);
-        if (list == null) {
-            finishGroups(code == 200 ? -1 : code);
-            return;
-        }
-        var states = {};
-        var homeId = null;
-        for (var i = 0; i < list.size(); i++) {
-            var light = list[i];
-            states[light["id"]] = light;
-            var owner = light["owner"];
-            if (owner != null && "bridge_home".equals(owner["rtype"])) {
-                homeId = light["id"];
+        if (list != null) {
+            states = {};
+            for (var i = 0; i < list.size(); i++) {
+                var light = list[i];
+                states[light["id"]] = compactState(light);
+                var owner = light["owner"];
+                if (owner != null && "bridge_home".equals(owner["rtype"])) {
+                    states["home"] = light["id"];
+                }
             }
         }
-        groups = [];
-        if (homeId != null && ONLY_ROOM == null) {
-            groups.add(makeGroup("All lights", null, states[homeId]));
-        }
-        addOwners(rooms, states);
-        if (ONLY_ROOM == null) {
-            addOwners(zones, states);
-        }
-        rooms = null;
-        zones = null;
-        if (groups.size() == 0) {
-            finishGroups(404);
-        } else if (roomChildren != null) {
-            get("/resource/light", method(:onLights));
-        } else {
-            finishGroups(200);
-        }
+        partDone(states == null ? code : 0);
     }
 
-    // Adds the single lights of ONLY_ROOM. If they can't be loaded,
-    // the room switch still works on its own.
+    // Single lights are optional: if they fail, the room still works.
     function onLights(code, data) as Void {
         var list = listOf(code, data);
-        var children = roomChildren as Dictionary;
-        roomChildren = null;
         if (list != null) {
+            lights = [];
             for (var i = 0; i < list.size(); i++) {
                 var light = list[i];
                 var owner = light["owner"];
-                if (children[light["id"]] == null && (owner == null || children[owner["rid"]] == null)) {
-                    continue;
-                }
-                var name = light["metadata"] != null ? light["metadata"]["name"] : "Light";
-                var group = makeGroup(name, null, light);
-                group.kind = "light";
-                groups.add(group);
+                var state = compactState(light);
+                state["id"] = light["id"];
+                state["owner"] = owner != null ? owner["rid"] : null;
+                state["name"] = light["metadata"] != null ? light["metadata"]["name"] : "Light";
+                lights.add(state);
             }
         }
-        finishGroups(200);
+        partDone(0);
     }
 
-    hidden function addOwners(list, states as Dictionary) as Void {
+    // Keeps only id, name and grouped_light id of each room or zone, and
+    // with ONLY_ROOM set, only that room plus its device ids.
+    hidden function compactOwners(code, data, isRoom as Boolean) {
+        var list = listOf(code, data);
+        if (list == null) {
+            return null;
+        }
+        var result = [];
         for (var i = 0; i < list.size(); i++) {
             var owner = list[i];
+            var name = owner["metadata"] != null ? owner["metadata"]["name"] : "Unnamed";
+            if (ONLY_ROOM != null && (!isRoom || !(ONLY_ROOM as String).toLower().equals((name as String).toLower()))) {
+                continue;
+            }
             var services = owner["services"];
             if (services == null) {
                 continue;
             }
             for (var j = 0; j < services.size(); j++) {
-                var service = services[j];
-                if ("grouped_light".equals(service["rtype"]) && states[service["rid"]] != null) {
-                    var name = owner["metadata"] != null ? owner["metadata"]["name"] : "Unnamed";
-                    if (ONLY_ROOM != null && !(ONLY_ROOM as String).toLower().equals((name as String).toLower())) {
-                        break;
-                    }
-                    if (ONLY_ROOM != null && owner["children"] instanceof Array) {
-                        roomChildren = {};
-                        var children = owner["children"] as Array;
-                        for (var k = 0; k < children.size(); k++) {
-                            roomChildren[children[k]["rid"]] = true;
-                        }
-                    }
-                    groups.add(makeGroup(name, owner["id"], states[service["rid"]]));
+                if ("grouped_light".equals(services[j]["rtype"])) {
+                    result.add({ "id" => owner["id"], "name" => name, "light" => services[j]["rid"] });
                     break;
                 }
             }
+            if (ONLY_ROOM != null && owner["children"] instanceof Array) {
+                roomChildren = {};
+                var children = owner["children"] as Array;
+                for (var k = 0; k < children.size(); k++) {
+                    roomChildren[children[k]["rid"]] = true;
+                }
+            }
         }
+        return result;
     }
 
-    hidden function makeGroup(name as String, ownerId as String?, light) as LightGroup {
-        var group = new LightGroup(name, ownerId, light["id"] as String);
+    hidden function compactState(light) as Dictionary {
+        var state = { "on" => false };
         var on = light["on"];
         if (on != null) {
-            group.on = on["on"] == true;
+            state["on"] = on["on"] == true;
         }
         var dimming = light["dimming"];
         if (dimming != null && dimming["brightness"] != null) {
+            state["bri"] = (dimming["brightness"] as Number or Float).toNumber();
+        }
+        return state;
+    }
+
+    hidden function partDone(code) as Void {
+        if (code != 0 && loadError == 0) {
+            loadError = code == 200 ? -1 : code;
+        }
+        pending -= 1;
+        if (pending > 0) {
+            return;
+        }
+        if (loadError != 0) {
+            finishGroups(loadError);
+            return;
+        }
+        var result = [];
+        var homeId = states["home"];
+        if (homeId != null && ONLY_ROOM == null) {
+            result.add(makeGroup("All lights", null, homeId, states[homeId]));
+        }
+        var owners = [rooms, zones];
+        for (var o = 0; o < owners.size(); o++) {
+            var list = owners[o];
+            for (var i = 0; i < list.size(); i++) {
+                var state = states[list[i]["light"]];
+                if (state != null) {
+                    result.add(makeGroup(list[i]["name"], list[i]["id"], list[i]["light"], state));
+                }
+            }
+        }
+        if (result.size() > 0 && roomChildren != null && lights != null) {
+            for (var i = 0; i < lights.size(); i++) {
+                var light = lights[i];
+                if (roomChildren[light["id"]] != null || (light["owner"] != null && roomChildren[light["owner"]] != null)) {
+                    var group = makeGroup(light["name"], null, light["id"], light);
+                    group.kind = "light";
+                    result.add(group);
+                }
+            }
+        }
+        rooms = null;
+        zones = null;
+        states = null;
+        lights = null;
+        roomChildren = null;
+        if (result.size() == 0) {
+            finishGroups(404);
+            return;
+        }
+        groups = result;
+        finishGroups(200);
+    }
+
+    hidden function makeGroup(name as String, ownerId as String?, lightId as String, state as Dictionary) as LightGroup {
+        var group = new LightGroup(name, ownerId, lightId);
+        group.on = state["on"] == true;
+        if (state["bri"] != null) {
             group.dimmable = true;
-            group.brightness = (dimming["brightness"] as Number or Float).toNumber();
+            group.brightness = state["bri"] as Number;
         }
         return group;
     }

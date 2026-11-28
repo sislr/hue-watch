@@ -31,6 +31,9 @@ function describeError(code as Number) as String {
     if (code == 401 || code == 403) {
         return "Login expired.\nRerun setup";
     }
+    if (code == 404) {
+        return "Room not found";
+    }
     if (code == 429) {
         return "Too many requests";
     }

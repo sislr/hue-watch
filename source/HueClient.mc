@@ -7,6 +7,10 @@ import Toybox.Time;
 
 const HUE_BASE = "https://api.meethue.com";
 
+// Show only the room with this name (not case-sensitive).
+// Set to null to show all rooms, all zones and "All lights".
+const ONLY_ROOM = "Simon";
+
 // A room, zone or the whole home, backed by one Hue grouped_light.
 class LightGroup {
     var name as String;
@@ -170,14 +174,16 @@ class HueClient {
             }
         }
         groups = [];
-        if (homeId != null) {
+        if (homeId != null && ONLY_ROOM == null) {
             groups.add(makeGroup("All lights", null, states[homeId]));
         }
         addOwners(rooms, states);
-        addOwners(zones, states);
+        if (ONLY_ROOM == null) {
+            addOwners(zones, states);
+        }
         rooms = null;
         zones = null;
-        finishGroups(200);
+        finishGroups(groups.size() > 0 ? 200 : 404);
     }
 
     hidden function addOwners(list, states as Dictionary) as Void {
@@ -191,6 +197,9 @@ class HueClient {
                 var service = services[j];
                 if ("grouped_light".equals(service["rtype"]) && states[service["rid"]] != null) {
                     var name = owner["metadata"] != null ? owner["metadata"]["name"] : "Unnamed";
+                    if (ONLY_ROOM != null && !(ONLY_ROOM as String).toLower().equals((name as String).toLower())) {
+                        break;
+                    }
                     groups.add(makeGroup(name, owner["id"], states[service["rid"]]));
                     break;
                 }

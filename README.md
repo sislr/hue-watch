@@ -1,6 +1,6 @@
 # Hue Lights for Garmin
 
-A Connect IQ widget that switches Philips Hue rooms and zones from a Fenix 7. It talks to the Hue cloud (Remote API, CLIP v2) over HTTPS, so it works with an iPhone and away from home. No server needed.
+A Connect IQ widget that allows you to control your Hue lights with your watch. It talks to the Hue cloud (Remote API, CLIP v2) over HTTPS.
 
 On the watch:
 
@@ -11,7 +11,8 @@ On the watch:
 
 The watch has no network of its own. Every request goes over Bluetooth to Garmin Connect on the phone, which sends it to `api.meethue.com`, which forwards it to your bridge.
 
-The Hue login happens once on your Mac (`setup/hue_setup.py`). The script writes the tokens and the bridge app key into `source/Secrets.mc`, which is compiled into the app and never committed. After that, the watch refreshes the access token by itself and keeps the newest tokens in its own storage.
+The Hue login happens once on your machine (`setup/hue_setup.py`). The script writes the tokens and the bridge app key into `source/Secrets.mc`, which is compiled into the app and never committed.
+After that, the watch refreshes the access token by itself and keeps the newest tokens in its own storage.
 
 ## Setup
 

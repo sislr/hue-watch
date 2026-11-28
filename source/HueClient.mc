@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.PersistedContent;
 import Toybox.StringUtil;
 import Toybox.Time;
 
@@ -96,7 +97,7 @@ class HueClient {
         );
     }
 
-    function onRefresh(code, data) as Void {
+    function onRefresh(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         refreshing = false;
         var ok = code == 200 && data instanceof Dictionary && data["access_token"] != null;
         if (ok) {
@@ -332,7 +333,7 @@ class HueRequest {
         );
     }
 
-    function onResponse(code, data) as Void {
+    function onResponse(code as Number, data as Dictionary or String or ByteArray or PersistedContent.Iterator or Null) as Void {
         if (code == 401 && !refreshed) {
             refreshed = true;
             hue.refresh(method(:onRefreshed));

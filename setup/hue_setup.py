@@ -105,8 +105,18 @@ def list_rooms(token, app_key):
     return [room.get("metadata", {}).get("name", "?") for room in json.loads(text).get("data", [])]
 
 
+def choose_room(rooms):
+    """Returns the room to show on the watch, or "" for all rooms and zones."""
+    room = os.environ.get("HUE_ROOM")
+    if room is None:
+        room = input("Show only one room on the watch? Enter its name, or leave empty for all: ").strip()
+    if room and room.lower() not in (r.lower() for r in rooms):
+        sys.exit(f"No room named {room!r}. Rooms: {', '.join(rooms) or 'none'}")
+    return room
+
+
 def mc_string(value):
-    return json.dumps(value)  # tokens are ASCII, so JSON quoting is valid Monkey C
+    return json.dumps(value, ensure_ascii=False)  # JSON quoting is valid Monkey C
 
 
 def main():
@@ -133,9 +143,10 @@ def main():
     app_key = create_app_key(tokens["access_token"])
     rooms = list_rooms(tokens["access_token"], app_key)
     print(f"Found {len(rooms)} rooms: {', '.join(rooms) or 'none'}")
+    room = choose_room(rooms)
 
     expires_at = int(time.time()) + int(tokens.get("expires_in", 3600))
-    with open(SECRETS_FILE, "w") as f:
+    with open(SECRETS_FILE, "w", encoding="utf-8") as f:
         f.write("// Written by setup/hue_setup.py. Contains credentials: never commit.\n")
         f.write("module Secrets {\n")
         f.write(f"    const CLIENT_ID = {mc_string(client_id)};\n")
@@ -144,6 +155,7 @@ def main():
         f.write(f"    const ACCESS_TOKEN = {mc_string(tokens['access_token'])};\n")
         f.write(f"    const REFRESH_TOKEN = {mc_string(tokens['refresh_token'])};\n")
         f.write(f"    const ACCESS_EXPIRES_AT = {expires_at};\n")
+        f.write(f"    const ROOM = {mc_string(room)};  // \"\" shows all rooms and zones\n")
         f.write("}\n")
     os.chmod(SECRETS_FILE, 0o600)
     print(f"\nWrote {SECRETS_FILE}. Now run: make build")

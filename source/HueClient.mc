@@ -7,10 +7,6 @@ import Toybox.Time;
 
 const HUE_BASE = "https://api.meethue.com";
 
-// Show only the room with this name (not case-sensitive).
-// Set to null to show all rooms, all zones and "All lights".
-const ONLY_ROOM = "Simon";
-
 // A room, zone or the whole home, backed by one Hue grouped_light,
 // or a single light (kind "light").
 class LightGroup {
@@ -53,6 +49,9 @@ class HueClient {
     var refreshToken as String;
     var expiresAt as Number;
     var groups as Array<LightGroup> = [];
+    // Show only the room with this name (not case-sensitive), or null for
+    // all rooms, all zones and "All lights". See readRoom().
+    var onlyRoom as String? = null;
     hidden var scenes as Array<Dictionary>? = null;
 
     hidden var refreshing as Boolean = false;
@@ -63,7 +62,7 @@ class HueClient {
     hidden var zones = null;
     hidden var states = null;
     hidden var lights = null;
-    hidden var roomChildren = null;   // device ids in ONLY_ROOM
+    hidden var roomChildren = null;   // device ids in onlyRoom
     hidden var pending as Number = 0;
     hidden var loadError as Number = 0;
 
@@ -78,6 +77,33 @@ class HueClient {
         accessToken = Application.Storage.getValue("access") as String;
         refreshToken = Application.Storage.getValue("refresh") as String;
         expiresAt = Application.Storage.getValue("expires") as Number;
+        onlyRoom = readRoom();
+    }
+
+    // The "Room" setting from the Connect IQ app wins; if it is empty, the
+    // room chosen in setup (Secrets.ROOM) is used. Empty means all rooms.
+    static function readRoom() as String? {
+        var room = null;
+        try {
+            room = Application.Properties.getValue("room");
+        } catch (e) {
+            room = null;
+        }
+        if (!(room instanceof String) || (room as String).length() == 0) {
+            room = Secrets.ROOM;
+        }
+        return (room as String).length() > 0 ? room as String : null;
+    }
+
+    // Called when the settings change. Drops the stored menu of the old room;
+    // an open menu keeps working and the next start loads the new room.
+    function onSettingsChanged() as Void {
+        var room = readRoom();
+        if (roomKey(room).equals(roomKey(onlyRoom))) {
+            return;
+        }
+        onlyRoom = room;
+        Application.Storage.deleteValue("groups");
     }
 
     // ---- Tokens ----
@@ -145,7 +171,7 @@ class HueClient {
     // before the network answers. Returns false if nothing is stored yet.
     function loadCached() as Boolean {
         var cached = Application.Storage.getValue("groups");
-        if (!(cached instanceof Array) || cached.size() == 0) {
+        if (!(cached instanceof Array) || cached.size() == 0 || !roomKey(onlyRoom).equals(Application.Storage.getValue("groupsRoom"))) {
             return false;
         }
         groups = [];
@@ -168,6 +194,12 @@ class HueClient {
             cached.add([g.name, g.ownerId, g.lightId, g.kind, g.on, g.dimmable, g.brightness]);
         }
         Application.Storage.setValue("groups", cached);
+        Application.Storage.setValue("groupsRoom", roomKey(onlyRoom));
+    }
+
+    // The room as stored with the cache: "" for all rooms.
+    hidden static function roomKey(room as String?) as String {
+        return room == null ? "" : (room as String).toLower();
     }
 
     // Loads rooms, zones and light states in parallel. When done, groups
@@ -183,7 +215,7 @@ class HueClient {
         pending = 3;
         get("/resource/room", method(:onRooms));
         get("/resource/grouped_light", method(:onGroupedLights));
-        if (ONLY_ROOM == null) {
+        if (onlyRoom == null) {
             get("/resource/zone", method(:onZones));
         } else {
             get("/resource/light", method(:onLights));
@@ -235,7 +267,7 @@ class HueClient {
     }
 
     // Keeps only id, name and grouped_light id of each room or zone, and
-    // with ONLY_ROOM set, only that room plus its device ids.
+    // with onlyRoom set, only that room plus its device ids.
     hidden function compactOwners(code, data, isRoom as Boolean) {
         var list = listOf(code, data);
         if (list == null) {
@@ -245,7 +277,7 @@ class HueClient {
         for (var i = 0; i < list.size(); i++) {
             var owner = list[i];
             var name = owner["metadata"] != null ? owner["metadata"]["name"] : "Unnamed";
-            if (ONLY_ROOM != null && (!isRoom || !(ONLY_ROOM as String).toLower().equals((name as String).toLower()))) {
+            if (onlyRoom != null && (!isRoom || !(onlyRoom as String).toLower().equals((name as String).toLower()))) {
                 continue;
             }
             var services = owner["services"];
@@ -258,7 +290,7 @@ class HueClient {
                     break;
                 }
             }
-            if (ONLY_ROOM != null && owner["children"] instanceof Array) {
+            if (onlyRoom != null && owner["children"] instanceof Array) {
                 roomChildren = {};
                 var children = owner["children"] as Array;
                 for (var k = 0; k < children.size(); k++) {
@@ -296,7 +328,7 @@ class HueClient {
         }
         var result = [];
         var homeId = states["home"];
-        if (homeId != null && ONLY_ROOM == null) {
+        if (homeId != null && onlyRoom == null) {
             result.add(makeGroup("All lights", null, homeId, states[homeId]));
         }
         var owners = [rooms, zones];

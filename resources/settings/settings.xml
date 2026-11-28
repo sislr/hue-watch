@@ -1,0 +1,5 @@
+<settings>
+    <setting propertyKey="@Properties.room" title="@Strings.RoomTitle" prompt="@Strings.RoomPrompt">
+        <settingConfig type="alphaNumeric" />
+    </setting>
+</settings>

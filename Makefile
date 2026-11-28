@@ -4,12 +4,15 @@ SDK_VERSION ?= 9.3.0
 MONKEYC := $(SDK_DIR)/bin/monkeyc
 DEVICE ?= fenix7pro
 KEY ?= developer_key.der
-OUT := bin/HueLights.prg
+VERSION := $(shell sed -n 's/.*<iq:application .*version="\([^"]*\)".*/\1/p' manifest.xml)
+OUT := bin/HueLights-$(VERSION).prg
 
 .PHONY: build sim setup check-sdk clean
 
 build: check-sdk source/Secrets.mc $(KEY)
+	@test -n "$(VERSION)" || { echo "No version=\"...\" on <iq:application> in manifest.xml"; exit 1; }
 	"$(MONKEYC)" -d $(DEVICE) -f monkey.jungle -o $(OUT) -y $(KEY) -w
+	@echo "Built $(OUT)"
 
 sim: build
 	"$(SDK_DIR)/bin/connectiq" &

@@ -21,6 +21,14 @@ class HueLightsApp extends Application.AppBase {
         var view = new LoadingView();
         return [view, new LoadingDelegate(view)];
     }
+
+    // The room was changed in the Connect IQ app on the phone.
+    function onSettingsChanged() as Void {
+        if (hue != null) {
+            (hue as HueClient).onSettingsChanged();
+        }
+        WatchUi.requestUpdate();
+    }
 }
 
 function getHue() as HueClient {

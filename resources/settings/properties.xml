@@ -1,0 +1,3 @@
+<properties>
+    <property id="room" type="string"></property>
+</properties>

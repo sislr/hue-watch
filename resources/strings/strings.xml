@@ -1,3 +1,5 @@
 <strings>
     <string id="AppName">Hue Lights</string>
+    <string id="RoomTitle">Room</string>
+    <string id="RoomPrompt">Show only this room. Leave empty to use the room chosen in setup (or all rooms and zones).</string>
 </strings>
